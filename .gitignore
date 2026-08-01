@@ -1,0 +1,23 @@
+# Generated analysis outputs.
+# These are rewritten on every run, so committing them creates a new blob
+# each time and bloats the repo (~7MB per full run). Regenerate with
+# xg_main / xg_season_main / run_season_analysis instead.
+xg_match_outputs/
+xg_season_outputs/
+outputs/
+*/outputs/
+
+# Scraped shot data -- transient, changes every time you pull a new match.
+# example_xg_shots.csv is kept as the committed reference for the format.
+xg_shots_downloaded.csv
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db

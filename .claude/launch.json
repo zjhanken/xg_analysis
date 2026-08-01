@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "lol-analyzer",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--port", "8321"],
+      "cwd": "lol_analyzer",
+      "port": 8321
+    }
+  ]
+}

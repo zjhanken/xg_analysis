@@ -28,5 +28,17 @@ Notes:
 
 Paste the csv link into xg\_main and run it. The code will create a folder with the visualizations and a csv
 
+## Match outputs (xg\_main)
+
+* Goal probability bars, scoreline heatmap, summary table (as before)
+* **Win probability timeline**: minute-by-minute P(win/draw/loss) at full time, given the current score and the xG of the remaining shots. Note this is a hindsight model: "remaining chances" are the shots that were actually taken later, not a forecast. At minute 0 it matches the pre-match win probabilities; at full time it collapses to the actual result.
+* **Pivotal chances** (pivotal\_chances.csv + console): every shot ranked by xPoints swing, i.e. the difference in the shooting team's expected points between scoring and missing that chance, holding the rest of the match fixed.
+
+## Season outputs (xg\_season\_main)
+
+* **Season points distribution**: exact distribution of total points implied by the chances created in every match (convolution of per-match win/draw/loss point distributions), with the actual points total marked and reported as a percentile. This is the headline "how much variance is in our results" chart.
+* **Luck ledger**: cumulative (actual points − xPoints) and cumulative (goals − xG) for and against, match by match, showing when over/underperformance happened.
+* **Result justice columns** in match\_by\_match\_summary.csv: probability of the actual result class, probability of a result at least as good, and at least as bad. The console prints the luckiest and unluckiest results of the season.
+
 ## 
 

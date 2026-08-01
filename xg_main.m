@@ -1,9 +1,27 @@
 clear; clc; close all;
 
-% csv input link
-% columns: team , xg , minute , goal
+% ------------------------------------------------------------------
+% DATA SOURCE: Sofascore shot-by-shot xG (replaces manual Google Sheet)
+%
+% sofascore_pull/fetch_match_shots.py pulls the real shotmap and writes
+% it in the same columns this code has always expected:
+%     Team , xG , Minute , Goal
+% so nothing downstream of here changed.
+%
+% Find a match id from its Sofascore URL (.../id:14025042 -> 14025042),
+% or search a season:
+%   python sofascore_pull/fetch_match_shots.py ^
+%       --league "England Premier League" --season "25/26" --team Tottenham
+% ------------------------------------------------------------------
 
-csv_url = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTtw_-sSIzM7Tr1XMAUFVJgpcBW2tkjFFMcyKjKx44WctmWUwHXGh5tVaGtLJy9wXw0hsdzpXvrIfyA/pub?gid=1553195329&single=true&output=csv";
+% Tottenham 2-2 Brighton, 2026-04-18 (Premier League 25/26).
+% Spurs led 1-0 (39') and 2-1 (77'); Brighton equalised at 45+3 and 90+X.
+match_id = 14025042;
+
+% Set false to re-analyse the CSV already on disk without re-scraping.
+% Sofascore is an unofficial endpoint -- don't hammer it while iterating
+% on plots.
+fetch_from_sofascore = true;
 
 downloaded_csv_file = "xg_shots_downloaded.csv";
 
@@ -12,7 +30,7 @@ downloaded_csv_file = "xg_shots_downloaded.csv";
 match_length_minutes = 90;
 
 % minimum probability you want for visualization
-goal_bucket_threshold = 0.005; 
+goal_bucket_threshold = 0.005;
 
 % output loc
 
@@ -24,10 +42,37 @@ end
 
 % import, read data
 
-fprintf('Downloading CSV from online source...\n');
-websave(downloaded_csv_file, csv_url);
+if fetch_from_sofascore
+    fetch_script = fullfile("sofascore_pull", "fetch_match_shots.py");
+
+    if ~exist(fetch_script, 'file')
+        error(['Cannot find %s. Run xg_main from the repo root so the ' ...
+               'relative path resolves.'], fetch_script);
+    end
+
+    cmd = sprintf('python "%s" --match-id %d --out "%s"', ...
+        fetch_script, match_id, downloaded_csv_file);
+
+    fprintf('Fetching shot data from Sofascore (match %d)...\n', match_id);
+    [status, cmd_output] = system(cmd);
+    fprintf('%s\n', cmd_output);
+
+    if status ~= 0
+        error(['Sofascore fetch failed (exit %d). Output above. ' ...
+               'Check that python is on MATLAB''s PATH and that ' ...
+               'sofascore_pull/requirements.txt is installed. ' ...
+               'Set fetch_from_sofascore = false to use the CSV ' ...
+               'already on disk.'], status);
+    end
+end
+
+if ~exist(downloaded_csv_file, 'file')
+    error(['No %s on disk. Set fetch_from_sofascore = true to pull it ' ...
+           'from Sofascore first.'], downloaded_csv_file);
+end
+
 rawT = readtable(downloaded_csv_file, 'VariableNamingRule', 'preserve');
-fprintf('Downloaded and loaded: %s\n', downloaded_csv_file);
+fprintf('Loaded %d shots from: %s\n', height(rawT), downloaded_csv_file);
 
 shots = prepare_shot_table(rawT);
 
@@ -131,11 +176,68 @@ fprintf('%s minutes ahead: %.2f\n', ...
 fprintf('%s xG/90 while ahead: %s\n', ...
     teamB.Name, format_table_value(state_metrics.TeamB_xG90_Ahead, "%.2f"));
 
+% win probability timeline + pivotal chances
+
+timeline = calculate_win_probability_timeline( ...
+    shots, ...
+    teamA_name, ...
+    teamB_name, ...
+    match_length_minutes ...
+);
+
+fprintf('\n============================================================\n');
+fprintf('PIVOTAL CHANCES (by xPoints swing if scored vs missed)\n');
+fprintf('============================================================\n');
+
+num_pivotal_to_print = min(3, height(timeline.ShotSwings));
+
+for i = 1:num_pivotal_to_print
+    row = timeline.ShotSwings(i, :);
+    fprintf("%g' %s | xG %.2f | %s | xPoints swing %.2f\n", ...
+        row.Minute, ...
+        row.Team, ...
+        row.xG, ...
+        local_goal_label(row.Goal), ...
+        row.SwingXPoints);
+end
+
+pivotal_file = fullfile(match_output_folder, "pivotal_chances.csv");
+writetable(timeline.ShotSwings, pivotal_file);
+
+% deserved state timeline
+%
+% Different question to the win probability timeline above: this one asks
+% who deserved to be AHEAD AT EACH MOMENT on chance quality alone, ignoring
+% who actually scored. It starts at 100% level and ends at the full-match
+% distribution -- i.e. it ends where the win probability chart starts.
+
+deserved = calculate_deserved_state_timeline( ...
+    shots, ...
+    teamA_name, ...
+    teamB_name, ...
+    match_length_minutes ...
+);
+
+fprintf('\n============================================================\n');
+fprintf('DESERVED STATE (on chances created, ignoring actual goals)\n');
+fprintf('============================================================\n');
+
+fprintf('Full-time chance-implied lead: %s %.1f%% | level %.1f%% | %s %.1f%%\n', ...
+    teamA_name, 100 * deserved.FinalProbAAhead, ...
+    100 * deserved.FinalProbLevel, ...
+    teamB_name, 100 * deserved.FinalProbBAhead);
+
+fprintf('Minutes as the side more likely ahead: %s %.0f | %s %.0f\n', ...
+    teamA_name, deserved.MinutesAFavoured, ...
+    teamB_name, deserved.MinutesBFavoured);
+
 % plots
 
 plot_goal_probability_bars(teamA, teamB, match_output_folder);
 plot_match_summary_table(teamA, teamB, match, state_metrics, match_output_folder);
 plot_scoreline_heatmap(teamA, teamB, scoreline_matrix, max_goal_bucket, match_output_folder);
+plot_win_probability_timeline(teamA, teamB, timeline, shots, match_length_minutes, match_output_folder);
+plot_deserved_state_timeline(teamA, teamB, deserved, shots, match_length_minutes, match_output_folder);
 
 % export results csv
 
@@ -210,3 +312,12 @@ fprintf('COMPLETE\n');
 fprintf('============================================================\n');
 fprintf('Output folder: %s\n', match_output_folder);
 fprintf('Summary CSV: %s\n', summary_file);
+fprintf('Pivotal chances CSV: %s\n', pivotal_file);
+
+function label = local_goal_label(goal_flag)
+    if goal_flag == 1
+        label = "GOAL";
+    else
+        label = "missed";
+    end
+end

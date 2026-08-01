@@ -82,7 +82,7 @@ The code creates a folder with the visualizations and a csv.
 
 **Charts that need that season data:**
 
-* **Game-state xG scatter, whole league** — xG/90 while ahead vs xG/90 while drawing/losing, one point per team. The quadrants separate relentless sides from front-runners who shut up shop. This is the most distinctive metric here and the best candidate for a signature chart.
+* **Game-state xG scatter, whole league** — xG/90 while ahead vs xG/90 while level-or-behind, one point per team. Note the quadrants are easy to get backwards: *low* creation while ahead (left side) is the "eases off once ahead" behaviour, while *high* creation while ahead with low creation when level (bottom right) is "piles on with a lead, blunt when level/behind". Caveat: leading correlates with weaker opponents and with opponents pushing up, so the right-hand side partly reflects who you were beating rather than pure intent.
 * **Set-piece dependency** — the Sofascore shotmap tags each shot with a `situation` (set-piece, assisted, fast-break, regular). xG by situation per team is a direct read on coaching tendency.
 * **League luck table** — `calculate_result_justice` already computes this per match; ranking all 20 teams by actual points minus xPoints is a short step from what exists.
 

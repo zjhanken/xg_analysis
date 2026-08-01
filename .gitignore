@@ -11,6 +11,14 @@ outputs/
 # example_xg_shots.csv is kept as the committed reference for the format.
 xg_shots_downloaded.csv
 
+# Batch-scraped season cache (~2MB+ per season, and goes stale every
+# gameweek). Regenerate with sofascore_pull/fetch_season_shots.py -- it is
+# resumable, so this costs nothing to rebuild.
+sofascore_pull/season_cache/
+
+# Scraper run logs
+sofascore_pull/*.log
+
 # Python
 __pycache__/
 *.py[cod]

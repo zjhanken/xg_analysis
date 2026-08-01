@@ -46,15 +46,9 @@ import datetime
 import sys
 from pathlib import Path
 
-import pandas as pd
 from ScraperFC import Sofascore
 
-
-def _match_date(m: dict) -> datetime.date:
-    """UTC date of a match dict. (datetime.utcfromtimestamp is deprecated on 3.12+.)"""
-    return datetime.datetime.fromtimestamp(
-        m["startTimestamp"], datetime.timezone.utc
-    ).date()
+from shot_cleaning import ShotDataError, clean_shots, goal_mismatch, match_date as _match_date
 
 
 def find_match_id(sofa: Sofascore, league: str, season: str, team: str,
@@ -96,73 +90,6 @@ def find_match_id(sofa: Sofascore, league: str, season: str, team: str,
     return candidates[0]["id"]
 
 
-def shots_to_csv_rows(shots: pd.DataFrame, home_name: str, away_name: str) -> pd.DataFrame:
-    if shots.empty:
-        sys.exit(
-            "Sofascore returned an empty shotmap for this match -- either it hasn't been "
-            "played yet, or the request got blocked/rate-limited. Try again in a bit, or "
-            "check the match on sofascore.com directly before assuming this script is broken."
-        )
-
-    if "xg" not in shots.columns:
-        sys.exit(
-            "This match's shotmap has no 'xg' field. Sofascore doesn't run its xG model on "
-            "every competition/league -- pick a covered one rather than trusting a workaround."
-        )
-
-    missing_xg = shots["xg"].isna().sum()
-    if missing_xg:
-        print(f"Warning: dropping {missing_xg}/{len(shots)} shots with no xG value.",
-              file=sys.stderr)
-        shots = shots.dropna(subset=["xg"])
-
-    # --- Ordering: sort on (time, addedTime), NOT timeSeconds. ---
-    #
-    # timeSeconds looks like the obvious chronological key but is wrong across
-    # the half-time boundary. Verified on match 14025042: a first-half 45+3
-    # goal has timeSeconds=2823 while a genuine 47th-minute second-half shot
-    # has timeSeconds=2784. First-half stoppage keeps counting past the 2700s
-    # mark and so overlaps the start of the second half. Sorting on it places
-    # a first-half stoppage goal AFTER second-half shots, which corrupts the
-    # running scoreline that calculate_game_state_metrics.m and
-    # calculate_win_probability_timeline.m walk shot-by-shot.
-    #
-    # (time, addedTime) is unambiguous: 45+3 sorts before 47, and 90+X sorts
-    # last, which is the true match chronology.
-    shots = shots.copy()
-    shots["_added"] = (
-        shots["addedTime"].fillna(0) if "addedTime" in shots.columns else 0
-    )
-    shots = shots.sort_values(["time", "_added"], kind="stable")
-
-    # Minute deliberately EXCLUDES addedTime, matching the contract stated in
-    # the project README ("Stoppage time not implemented yet, just say 45/90").
-    # Sofascore's `time` is already exactly 45 or 90 for stoppage shots, with
-    # the overflow held separately in addedTime.
-    #
-    # Folding addedTime in would actively break things: prepare_shot_table.m
-    # re-sorts by Minute, so a 45+5 shot written as minute 50 would land after
-    # real second-half shots at 46-49. Capping at 45/90 makes MATLAB's sort
-    # chronologically faithful, and its OriginalOrder tiebreak preserves the
-    # within-stoppage ordering established by the sort above.
-    out = pd.DataFrame({
-        "Team": shots["isHome"].map({True: home_name, False: away_name}),
-        "xG": shots["xg"].round(3),
-        "Minute": shots["time"].fillna(0).astype(int),
-        "Goal": (shots["shotType"] == "goal").astype(int),
-    }).reset_index(drop=True)
-
-    teams_found = out["Team"].nunique()
-    if teams_found != 2:
-        sys.exit(
-            f"Expected exactly 2 teams in the shot data, found {teams_found}. "
-            f"xg_main.m requires exactly 2 teams -- inspect the raw shotmap before "
-            f"trusting this output."
-        )
-
-    return out
-
-
 def main():
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -198,14 +125,17 @@ def main():
     print(f"Match: {home_name} {real_home}-{real_away} {away_name} (id={match_id})")
 
     shots = sofa.scrape_match_shots(match_id)
-    out = shots_to_csv_rows(shots, home_name, away_name)
+
+    try:
+        out = clean_shots(shots, home_name, away_name)
+    except ShotDataError as e:
+        sys.exit(f"{e} Inspect the raw shotmap before trusting this output.")
 
     # Cross-check scraped goals against the real scoreline. A mismatch means
     # the shotmap is incomplete or shotType parsing is off -- either way the
     # xG story would be wrong, so fail loudly instead of writing a bad CSV.
-    got_home = int(out.loc[out.Team == home_name, "Goal"].sum())
-    got_away = int(out.loc[out.Team == away_name, "Goal"].sum())
-    if real_home is not None and (got_home, got_away) != (real_home, real_away):
+    got_home, got_away, mismatch = goal_mismatch(out, home_name, away_name, real_home, real_away)
+    if mismatch:
         print(
             f"WARNING: shotmap goals ({got_home}-{got_away}) != actual scoreline "
             f"({real_home}-{real_away}). Own goals and penalty shootouts are not in "

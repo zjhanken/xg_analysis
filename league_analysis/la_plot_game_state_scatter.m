@@ -49,9 +49,30 @@ function la_plot_game_state_scatter(league_table, league_label, season_label, ou
 
     hold on;
 
-    scatter(T.XG90_Ahead, T.XG90_DrawingLosing, 90, [0.2 0.45 0.75], 'filled', ...
-        'MarkerEdgeColor', 'k', 'LineWidth', 0.6);
+    % Per-team club colours. Plotted one at a time because each point needs
+    % its own fill AND edge -- scatter's MarkerEdgeColor is scalar per call.
+    % Every marker gets an explicit outline so that white/light kits
+    % (Fulham, Tottenham, Leeds) stay visible on the white background.
+    unknown_teams = strings(0, 1);
 
+    for i = 1:height(T)
+        [fill_rgb, edge_rgb] = la_team_colors(T.Team(i));
+
+        if isequal(fill_rgb, [0.62 0.62 0.62])
+            unknown_teams(end + 1) = T.Team(i); %#ok<AGROW>
+        end
+
+        scatter(T.XG90_Ahead(i), T.XG90_DrawingLosing(i), 130, fill_rgb, 'filled', ...
+            'MarkerEdgeColor', edge_rgb, 'LineWidth', 1.4);
+    end
+
+    if ~isempty(unknown_teams)
+        warning(['No club colour for: %s. Plotted grey -- add them to ' ...
+                 'la_team_colors.m.'], strjoin(cellstr(unknown_teams), ', '));
+    end
+
+    % Labels stay black: club colour cannot uniquely identify a team (many
+    % shades of red and blue in this league), so the text is the identifier.
     for i = 1:height(T)
         text(T.XG90_Ahead(i) + 0.03, T.XG90_DrawingLosing(i), T.Team(i), ...
             'FontSize', 10, 'Color', 'k');

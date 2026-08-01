@@ -25,7 +25,7 @@ clear; clc; close all;
 % same way (non-alphanumeric -> underscore): "England Premier League" +
 % "24/25" -> England_Premier_League_24_25.
 league_label = "England Premier League";
-season_label = "24/25";
+season_label = "25/26";
 match_length_minutes = 90;
 
 season_key = sanitize_label(league_label) + "_" + sanitize_label(season_label);
